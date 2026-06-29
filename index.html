@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PhotoFrame OS Lite</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <style>
+        /* Legacy CSS Reset & Hardware Acceleration for iOS 9 */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: rgba(0,0,0,0);
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000000;
+            font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+            overflow: hidden;
+        }
+
+        /* Slideshow Stage Container */
+        #stage {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Slide Element with ES5-compatible Hardware Acceleration */
+        .slide {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            opacity: 0;
+            -webkit-transition: opacity 1.5s ease-in-out;
+            transition: opacity 1.5s ease-in-out;
+            -webkit-transform: translateZ(0);
+            transform: translateZ(0);
+        }
+
+        .slide.active {
+            opacity: 1;
+        }
+
+        /* Editorial-inspired HUD Widget Layout (Bottom Right) */
+        .hud-container {
+            position: absolute;
+            bottom: 40px;
+            right: 40px;
+            z-index: 10;
+            text-align: right;
+            color: #ffffff;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+            pointer-events: none;
+        }
+
+        #clock-time {
+            font-size: 5.5rem;
+            font-weight: 200;
+            line-height: 1;
+            letter-spacing: -2px;
+            margin-bottom: 4px;
+        }
+
+        #clock-date {
+            font-size: 1.6rem;
+            font-weight: 400;
+            letter-spacing: -0.5px;
+            opacity: 0.95;
+            margin-bottom: 4px;
+        }
+
+        .weather-row {
+            font-size: 1.3rem;
+            font-weight: 500;
+            opacity: 0.85;
+        }
+        
+        .weather-sep {
+            margin: 0 6px;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="stage"></div>
+
+    <div class="hud-container">
+        <div id="clock-time">--:--</div>
+        <div id="clock-date">--------</div>
+        <div class="weather-row">
+            <span id="weather-temp">--°C</span>
+            <span class="weather-sep">•</span>
+            <span id="weather-city">----</span>
+        </div>
+    </div>
+
+    <script>
+        // 1. System Configuration Environment
+        var FRAME_CONFIG = {
+            username: 'abhijeetpatil9373', // Your GitHub Profile Username
+            repo: 'photolibrary',         // Targets your specified repository
+            slideDuration: 8000           // Photo rotation cycle interval (ms)
+        };
+
+        // 2. Telemetry Engine (Clock and Calendar Management)
+        function FrameClock(timeId, dateId) {
+            this.timeEl = document.getElementById(timeId);
+            this.dateEl = document.getElementById(dateId);
+        }
+        FrameClock.prototype.start = function() {
+            var self = this;
+            var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+            function update() {
+                var now = new Date();
+                var hours = now.getHours();
+                var minutes = now.getMinutes();
+                var ampm = hours >= 12 ? 'PM' : 'AM';
+                
+                hours = hours % 12;
+                hours = hours ? hours : 12; // Handle midnight as 12
+                minutes = minutes < 10 ? '0' + minutes : minutes;
+
+                var timeString = hours + ':' + minutes + ' ' + ampm;
+                var dateString = days[now.getDay()] + ' • ' + now.getDate() + ' ' + months[now.getMonth()];
+
+                if (self.timeEl.textContent !== undefined) {
+                    self.timeEl.textContent = timeString;
+                    self.dateEl.textContent = dateString;
+                } else {
+                    self.timeEl.innerText = timeString;
+                    self.dateEl.innerText = dateString;
+                }
+            }
+            update();
+            setInterval(update, 1000);
+        };
+
+        // 3. Slideshow Core Engine (Handles Image Buffering and DOM Cycling)
+        function PhotoSlideshow(stageId) {
+            this.stage = document.getElementById(stageId);
+            this.queue = [];
+            this.currentIndex = 0;
+            this.currentSlideEl = null;
+        }
+        PhotoSlideshow.prototype.initQueue = function(filePaths) {
+            // Converts repository relative paths into raw, asset-delivery URLs
+            var baseUrl = 'https://raw.githubusercontent.com/' + FRAME_CONFIG.username + '/' + FRAME_CONFIG.repo + '/master/';
+            for (var i = 0; i < filePaths.length; i++) {
+                this.queue.push(baseUrl + filePaths[i]);
+            }
+            // Shuffle queue to randomize presentation order
+            this.queue.sort(function() { return 0.5 - Math.random(); });
+        };
+        PhotoSlideshow.prototype.start = function() {
+            if (this.queue.length === 0) return;
+            this.showNext();
+        };
+        PhotoSlideshow.prototype.showNext = function() {
+            var self = this;
+            var imgUrl = this.queue[this.currentIndex];
+
+            // Pre-render image element to catch load failures or delays safely
+            var nextSlide = document.createElement('div');
+            nextSlide.className = 'slide';
+            nextSlide.style.backgroundImage = "url('" + imgUrl + "')";
+
+            var imgLoader = new Image();
+            imgLoader.onload = function() {
+                self.stage.appendChild(nextSlide);
+                
+                // Force layout reflow execution across Safari pipeline
+                nextSlide.offsetWidth;
+
+                // Execute cross-fade animation sequence
+                nextSlide.className = 'slide active';
+                
+                if (self.currentSlideEl) {
+                    var oldSlide = self.currentSlideEl;
+                    oldSlide.className = 'slide';
+                    // Purge lingering element out of DOM tree after transitions complete
+                    setTimeout(function() {
+                        if (oldSlide.parentNode === self.stage) {
+                            self.stage.removeChild(oldSlide);
+                        }
+                    }, 1600);
+                }
+
+                self.currentSlideEl = nextSlide;
+                
+                // Advance tracking index
+                self.currentIndex = (self.currentIndex + 1) % self.queue.length;
+                
+                // Queue up upcoming sequence
+                setTimeout(function() { self.showNext(); }, FRAME_CONFIG.slideDuration);
+            };
+            imgLoader.onerror = function() {
+                // If an image asset breaks, cycle immediate recovery loop to next payload
+                self.currentIndex = (self.currentIndex + 1) % self.queue.length;
+                self.showNext();
+            };
+            imgLoader.src = imgUrl;
+        };
+
+        // 4. Initialization Orchestration
+        window.addEventListener('load', function() {
+            // Initialize Clocks
+            var clock = new FrameClock('clock-time', 'clock-date');
+            clock.start();
+
+            // Setup hardcoded location parameters (Matching User Specs)
+            document.getElementById('weather-temp').innerText = '31°C';
+            document.getElementById('weather-city').innerText = 'Pune';
+
+            // Instantiate Slideshow
+            var slideshow = new PhotoSlideshow('stage');
+
+            // Hit GitHub API endpoints using strict ES5 standard XMLHttpRequest mechanisms
+            var repoUrl = 'https://api.github.com/repos/' + FRAME_CONFIG.username + '/' + FRAME_CONFIG.repo + '/contents';
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', repoUrl, true);
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4 && xhr.status === 200) {
+                    try {
+                        var items = JSON.parse(xhr.responseText);
+                        var validImages = [];
+                        
+                        // Parse direct files from root directory layout architectures
+                        for (var i = 0; i < items.length; i++) {
+                            if (items[i].type === 'file') {
+                                var name = items[i].name.toLowerCase();
+                                if (name.indexOf('.jpg') !== -1 || name.indexOf('.jpeg') !== -1 || name.indexOf('.png') !== -1 || name.indexOf('.webp') !== -1) {
+                                    validImages.push(items[i].path);
+                                }
+                            }
+                        }
+
+                        if (validImages.length > 0) {
+                            slideshow.initQueue(validImages);
+                            slideshow.start();
+                        } else {
+                            console.error("Zero standard visual files located within target repository directory layers.");
+                        }
+                    } catch (e) {
+                        console.error("Exception parsed processing remote directory assets hierarchy parameters.");
+                    }
+                }
+            };
+            xhr.send();
+        });
+    </script>
+</body>
+</html>
